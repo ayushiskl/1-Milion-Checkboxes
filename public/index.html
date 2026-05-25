@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1 Million Checkboxes</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #050b16;
+            color: #edf2ff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            min-height: 100%;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            background: radial-gradient(circle at top, rgba(94, 163, 255, 0.18), transparent 28%),
+                        radial-gradient(circle at bottom right, rgba(16, 185, 129, 0.15), transparent 24%),
+                        linear-gradient(180deg, #020612 0%, #08111d 100%);
+            color: #f8fafc;
+        }
+
+        main {
+            width: min(100%, 980px);
+            padding: 2rem;
+            border-radius: 2rem;
+            background: rgba(10, 16, 31, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 28px 90px rgba(0, 0, 0, 0.38);
+            backdrop-filter: blur(18px);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(2.25rem, 4vw, 3.5rem);
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            line-height: 1;
+            color: #dbeafe;
+            text-shadow: 0 12px 28px rgba(59, 130, 246, 0.2);
+        }
+
+        p {
+            margin: 1.25rem 0 0;
+            max-width: 38rem;
+            line-height: 1.75;
+            color: rgba(241, 245, 249, 0.82);
+        }
+
+        .panel {
+            display: grid;
+            gap: 1.5rem;
+        }
+
+        #container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr));
+            gap: 1rem;
+            padding: 1rem 0 0;
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: 1.5rem;
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+        }
+
+        #container input[type="checkbox"] {
+            width: 1.25rem;
+            height: 1.25rem;
+            accent-color: #7dd3fc;
+            cursor: pointer;
+            transition: transform 160ms ease, box-shadow 160ms ease;
+        }
+
+        #container input[type="checkbox"]:hover {
+            transform: scale(1.08);
+            box-shadow: 0 0 0 8px rgba(59, 130, 246, 0.11);
+        }
+
+        .footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            font-size: 0.95rem;
+            color: rgba(226, 232, 240, 0.72);
+        }
+
+        .footer small {
+            display: block;
+            color: rgba(226, 232, 240, 0.64);
+        }
+
+        @media (max-width: 560px) {
+            body {
+                padding: 1rem;
+            }
+
+            main {
+                padding: 1.5rem;
+            }
+
+            #container {
+                gap: 0.85rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <div class="panel">
+            <header>
+                <h1>CheckBoxes</h1>
+                <p>A tiny playground of clickable squares. Tick away.</p>
+            </header>
+            <section id="container" aria-label="checkbox grid"></section>
+            <div class="footer">
+                <small>Rendered dynamically in the browser.</small>
+                <small>Checkbox count: 100</small>
+            </div>
+        </div>
+    </main>
+    <script src="/socket.io/socket.io.js"></script>
+</body>
+<script>
+    const socket = io();
+    const container = document.getElementById('container')
+    const CHECKBOX_COUNT = 100
+
+    socket.on('server: checkbox : change' , (data) => {
+        console.log(`Socket Server Event` , data)
+        const {index , checked} = data
+
+        const input = document.getElementById(`checkbox-${index}`)
+        if(input){
+            input.checked = checked ;
+        }
+    })
+
+
+    window.addEventListener('load' , async() => {
+        const response = await fetch('/checkboxes' , {method : 'GET'})
+        const data = await response.json()
+
+        if(data && data.checkboxes) {
+            data.checkboxes.forEach((serverValue , index) => {
+                const input = document.createElement('input')
+
+                input.type = 'checkbox'
+                input.id = `checkbox-${index}`
+                input.checked = serverValue
+
+                input.addEventListener('change' , (e) => {
+                const checked = e.target.checked
+                console.log(`Checkbox checked` , {index , checked}  )
+                socket.emit('client : checkbox : change' , {index , checked })
+                });
+
+                container.appendChild(input)
+            })
+        }
+    });
+
+
+</script>
+</html>
