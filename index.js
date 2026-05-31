@@ -1,14 +1,16 @@
 import http from 'node:http';
-import express from 'express'
+import express from 'express';
 import path from 'node:path';
 import { Server } from 'socket.io';
 
+import { publisher , subscriber , redis} from './redis-connection.js';
+
 
 const CHECKBOX_SIZE = 100;
+const CHECKBOX_STATE_KEY = 'checkbox-state';
 
-const state = {
-    checkboxes : new Array(CHECKBOX_SIZE).fill(false)
-}
+const rateLimitingHashmap = new Map()
+
 
 async function main() {
     const app = express()
@@ -16,14 +18,55 @@ async function main() {
 
     const io = new Server(server)
 
+    await subscriber.subscribe('internal-server:checkbox:change')
+    subscriber.on('message' ,(channel , message) => {
+        if(channel === 'internal-server:checkbox:change') {
+            const {index , checked} = JSON.parse(message)
+            state.checkboxes[index] = checked;
+            io.emit('server: checkbox : change' , {index , checked})
+
+        }
+    } )
+
     // Socket IO Handler
     io.on('connection' , (socket) => {
+        // OIDC Authentication also implementation here...
+
         console.log('Socket connected!' , {id : socket.id})
 
-        socket.on('client : checkbox : change' , (data) => {
+        socket.on('client : checkbox : change' , async (data) => {
             console.log(`[Socket : ${socket.id}] : client : checkbox : change` , data)
-            io.emit('server: checkbox : change' , data)
-            state.checkboxes[data.index] = data.checked;
+
+            const lastOperationTime = await redis.get(`rate-limit:${socket.id}`)
+
+            if(lastOperationTime) {
+                const timeElapsed = Date.now() - lastOperationTime
+
+                if(timeElapsed < 5.5 * 1000) {
+                    socket.emit('server:error' , {error : 'Please wait '})
+                    return;
+                }
+            }
+            await redis.set(`rate-limit:${socket.id}` , Date.now())
+
+
+            const existingState = await redis.get(CHECKBOX_STATE_KEY)
+
+            if(existingState) {
+                const remoteData = JSON.parse(existingState)
+                remoteData[data.index] = data.checked
+                redis.set(CHECKBOX_STATE_KEY , JSON.stringify(remoteData))
+            }
+            else{
+                await redis.set(CHECKBOX_STATE_KEY ,
+                    JSON.stringify(new Array(CHECKBOX_SIZE).fill(false)))
+            }
+
+            await publisher.publish(
+                'internal-server:checkbox:change' ,
+                JSON.stringify(data) ,
+                            // USER -> SocketIO -> Redis
+            )
         })
     });
 
@@ -36,8 +79,13 @@ async function main() {
         res.json({healthy : true})
     })
 
-    app.get('/checkboxes' , (req, res) => {
-        return res.json( { checkboxes : state.checkboxes })
+    app.get('/checkboxes' , async (req, res) => {
+        const existingState = await redis.get(CHECKBOX_STATE_KEY)
+        if(existingState) {
+            const remoteData = JSON.parse(existingState)
+            return res.json({ checkboxes : remoteData })
+        }
+        return res.json({ checkboxes : new Array(CHECKBOX_SIZE).fill(false) })
     })
 
     server.listen(PORT , () => {
@@ -46,3 +94,10 @@ async function main() {
 }
 
 main();
+
+
+// run:  docker compose up -d
+// docker ps
+
+// export PORT=8000 && node index.js
+// parallally run : export PORT=9000 && node index.js

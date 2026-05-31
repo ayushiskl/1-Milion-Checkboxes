@@ -102,6 +102,23 @@
             color: rgba(226, 232, 240, 0.64);
         }
 
+        .alert-banner {
+            display: none;
+            padding: 1rem 1.2rem;
+            border-radius: 1rem;
+            background: rgba(167, 139, 250, 0.18);
+            border: 1px solid rgba(167, 139, 250, 0.4);
+            color: #ede9fe;
+            font-weight: 600;
+            line-height: 1.4;
+            box-shadow: 0 14px 40px rgba(124, 58, 237, 0.18);
+            backdrop-filter: blur(10px);
+        }
+
+        .alert-banner.show {
+            display: block;
+        }
+
         @media (max-width: 560px) {
             body {
                 padding: 1rem;
@@ -124,6 +141,7 @@
                 <h1>CheckBoxes</h1>
                 <p>A tiny playground of clickable squares. Tick away.</p>
             </header>
+            <div id="alertBanner" class="alert-banner" role="alert" aria-live="assertive"></div>
             <section id="container" aria-label="checkbox grid"></section>
             <div class="footer">
                 <small>Rendered dynamically in the browser.</small>
@@ -136,7 +154,24 @@
 <script>
     const socket = io();
     const container = document.getElementById('container')
+    const alertBanner = document.getElementById('alertBanner')
     const CHECKBOX_COUNT = 100
+    let alertTimeout = null
+
+    function showAlert(message) {
+        if (!alertBanner) return
+        alertBanner.textContent = message || 'An unexpected error occurred.'
+        alertBanner.classList.add('show')
+        window.clearTimeout(alertTimeout)
+        alertTimeout = window.setTimeout(() => {
+            alertBanner.classList.remove('show')
+        }, 5000)
+    }
+
+    socket.on('server:error' , (data) => {
+        const errorMessage = data?.error || 'Server error received.'
+        showAlert(errorMessage)
+    })
 
     socket.on('server: checkbox : change' , (data) => {
         console.log(`Socket Server Event` , data)
@@ -148,8 +183,11 @@
         }
     })
 
+    async function fetchStateFromServer() {        //here we redone the whole DOM..
+        while(container.firstChild) {
+            container.removeChild(container.firstChild)
+        }
 
-    window.addEventListener('load' , async() => {
         const response = await fetch('/checkboxes' , {method : 'GET'})
         const data = await response.json()
 
@@ -165,11 +203,17 @@
                 const checked = e.target.checked
                 console.log(`Checkbox checked` , {index , checked}  )
                 socket.emit('client : checkbox : change' , {index , checked })
+                fetchStateFromServer()
                 });
 
                 container.appendChild(input)
             })
         }
+    }
+
+
+    window.addEventListener('load' , async() => {
+        fetchStateFromServer()
     });
 
 
